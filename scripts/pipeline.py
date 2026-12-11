@@ -194,7 +194,8 @@ def main(argv=None):
     parser.add_argument("version", help="dataset version, e.g. v4_obb (folder in 3_yolo_dataset/)")
     parser.add_argument("--tflite", action="store_true", help="export model_torse_<version>.tflite for the app")
     parser.add_argument("--epochs", type=int, default=100, help="training epochs (default: 100)")
-    parser.add_argument("--imgsz", type=int, default=640, help="training image size in pixels (default: 640)")
+    parser.add_argument("--imgsz", type=int, default=640,
+                        help="training image size in pixels (default: 640, the size the app uses)")
     parser.add_argument("--seed", type=int, default=42, help="seed of the train/val split and of the training")
     parser.add_argument("--val-ratio", type=float, default=0.2, help="share of images kept for validation")
     args = parser.parse_args(argv)
