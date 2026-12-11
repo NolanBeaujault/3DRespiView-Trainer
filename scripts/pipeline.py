@@ -148,7 +148,11 @@ def export_tflite(best_pt, imgsz, version):
     """
     from ultralytics import YOLO
 
-    exported = str(YOLO(best_pt).export(format="tflite", imgsz=imgsz) or "")
+    # end2end=True: the model outputs its 300 best boxes, already sorted, shape [1, 300, 7]
+    # (x, y, w, h, confidence, class, angle). This is what the app reads. Without it, the output
+    # is the raw [1, 6, N] predictions, which the app cannot read. Written out so that it never
+    # depends on an Ultralytics default.
+    exported = str(YOLO(best_pt).export(format="tflite", imgsz=imgsz, end2end=True) or "")
     # Older Ultralytics versions return nothing: look where they write the file.
     if not os.path.isfile(exported):
         candidate = os.path.join(os.path.dirname(best_pt), "best_saved_model", "best_float32.tflite")

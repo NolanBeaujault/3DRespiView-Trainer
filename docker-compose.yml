@@ -27,8 +27,13 @@ services:
     restart: unless-stopped
 
   yolo:
-    # Apple Silicon by default. Hospital tower (x86): set YOLO_IMAGE in .env.
-    image: ${YOLO_IMAGE:-ultralytics/ultralytics:latest-arm64}
+    # Built from the Dockerfile: Ultralytics 8.4.82 + the TFLite export tools, at fixed versions.
+    # The base image depends on the machine (Mac by default): YOLO_BASE_IMAGE in .env.
+    build:
+      context: .
+      args:
+        BASE_IMAGE: ${YOLO_BASE_IMAGE:-ultralytics/ultralytics:8.4.82-arm64}
+    image: 3drespiview-trainer
     container_name: yolo-training
     user: "${TRAINER_USER:-0:0}"
     ipc: host
