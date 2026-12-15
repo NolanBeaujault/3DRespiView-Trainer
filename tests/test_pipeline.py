@@ -38,7 +38,8 @@ def install_fake_ultralytics(calls):
                 f.write(b"weights")
             self.trainer = FakeTrainer(save_dir)
 
-        def export(self, format, imgsz):
+        def export(self, format, imgsz, end2end=False):
+            calls.append(("export", format, end2end))
             out = os.path.join(os.path.dirname(self.weights), "best_saved_model", "best_float32.tflite")
             os.makedirs(os.path.dirname(out), exist_ok=True)
             with open(out, "wb") as f:
@@ -87,6 +88,8 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(card["dataset"]["train"], 8)
         self.assertEqual(card["training"]["runDir"], "4_training_results/v4_obb")
         self.assertEqual(card["training"]["metrics"], {"metrics/mAP50-95(B)": 0.8123})
+        # The app reads the [1, 300, 7] output of an end-to-end export (see export_tflite).
+        self.assertIn(("export", "tflite", True), self.calls)
 
     def test_split_is_reproducible_and_reused(self):
         self.pipeline.main(["v4_obb"])
