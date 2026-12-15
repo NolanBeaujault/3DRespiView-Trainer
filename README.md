@@ -1,126 +1,71 @@
 # 3DRespiView Trainer
 
-![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![Ultralytics](https://img.shields.io/badge/Ultralytics-YOLO26n--OBB-111F68)
-![Label Studio](https://img.shields.io/badge/Label%20Studio-annotation-FF7557)
-![TFLite](https://img.shields.io/badge/export-TFLite-FF6F00?logo=tensorflow&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![Ultralytics](https://img.shields.io/badge/Ultralytics-8.4.82%20YOLO26n--OBB-111F68)
+![Label Studio](https://img.shields.io/badge/Label%20Studio-1.23-FF7557)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![Platforms](https://img.shields.io/badge/runs%20on-macOS%20%7C%20Linux-lightgrey)
 
-Annotation and training pipeline of the YOLO OBB model that places the thoraco-abdominal region of
-interest in the 3DRespiView Android app. Label Studio is used to annotate IR frames, Ultralytics to
-train a YOLO26n-OBB (oriented bounding boxes) model, which is exported to TFLite for the app.
+3DRespiView measures the breathing of infants with a depth camera plugged into a phone. To know which
+pixels belong to the chest and belly, the Android app runs a small YOLO model on each infrared (IR)
+frame: it returns an **oriented box** around the thoraco-abdominal region. This repository makes that
+model: annotate IR frames, train, and export a `.tflite` file for the app.
 
-Everything runs in Docker: no Python, PyTorch or CUDA to install on the machine.
-
-## Workspace layout
-
-This repository only holds code. The data lives next to it, in the `3DRespiView-Results` folder shared
-with the [viewer](https://github.com/sadc-lab/3DRespiView_Mobile-server), with the same layout on the
-Mac and on the hospital tower:
-
-```
-~/Documents/POLYMTL/
-├── 3DRespiView-Viewer/                dashboard + workstation scripts (pull, sync, doctor)
-├── 3DRespiView-Trainer/               this repository
-└── 3DRespiView-Results/
-    ├── sessions/                      sessions recorded by the phone
-    └── training/
-        ├── 1_raw_data/                IR frames to annotate (served to Label Studio)
-        ├── 2_label_studio/            Label Studio database and uploads
-        ├── 3_yolo_dataset/<version>/  datasets exported from Label Studio
-        ├── 4_training_results/<version>/   Ultralytics runs (curves, weights/best.pt)
-        ├── 5_exported_models/<version>/    model_torse_<version>.tflite + model_card.json
-        └── weights/                   base weights (yolo26n-obb.pt)
+```mermaid
+flowchart LR
+    A["IR frames<br/>1_raw_data/"] -->|annotate| B["Label Studio<br/>2_label_studio/"]
+    B -->|export YOLO| C["dataset version<br/>3_yolo_dataset/v4_obb/"]
+    C -->|pipeline.py| D["training run<br/>4_training_results/v4_obb/"]
+    D -->|--tflite| E["model_torse_v4_obb.tflite<br/>+ model_card.json"]
+    E -->|copy into the app| F["Android app"]
 ```
 
-To work on another machine, copy `3DRespiView-Results` with the viewer's
-`scripts/sync_results.py` (external drive). **Stop Label Studio before synchronizing**: its database
-must not change during the copy, and annotating on two machines between two synchronizations
-creates a conflict the script reports instead of overwriting.
+Everything runs in Docker: nothing to install but Docker and git. No patient data is ever stored in
+this repository (it is public): the data lives next to it, in `../3DRespiView-Results/training/`.
 
-## Setup
+## Install
 
-1. Install [Docker](https://www.docker.com/products/docker-desktop/) and git.
-2. Clone this repository next to `3DRespiView-Results` (see the viewer's README for the full
-   workstation setup), then get the training data:
-   - **from another machine**: `python3 ../3DRespiView-Viewer/scripts/sync_results.py /Volumes/T7/3DRespiView-Results --from`
-   - **from the former `3DRespiview-YOLO` folder** (one time): see [Migration](#migration-from-3drespiview-yolo)
-   - **from scratch**: `mkdir -p ../3DRespiView-Results/training/{1_raw_data,2_label_studio}`
-3. Machine-specific settings, only where needed: `cp .env.example .env`, then
-
-   | Machine | `.env` |
-   |---|---|
-   | Mac (Apple Silicon) | nothing, no `.env` needed |
-   | Linux with an NVIDIA GPU | `YOLO_IMAGE=ultralytics/ultralytics:latest`, `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml` |
-   | Linux without GPU | `YOLO_IMAGE=ultralytics/ultralytics:latest-cpu` |
-   | Linux (both cases) | `TRAINER_USER` and `LABEL_STUDIO_USER` set to your ids (`id -u`, `id -g`) so the files stay yours |
-
-   Label Studio is pinned in `docker-compose.yml`: the same image everywhere, since its database
-   travels between machines.
-4. `docker compose up -d`
+1. Install [Docker](https://docs.docker.com/get-docker/) and git.
+2. Clone this repository and create the data folders next to it:
+   ```bash
+   mkdir -p ~/Documents/POLYMTL && cd ~/Documents/POLYMTL
+   git clone https://github.com/NolanBeaujault/3DRespiView-Trainer.git
+   mkdir -p 3DRespiView-Results/training/{1_raw_data,2_label_studio}
+   ```
+3. On Linux only, tell Docker which machine it is: `cp .env.example .env`, then uncomment the lines
+   for your case (with or without NVIDIA GPU, and your user ids from `id -u` and `id -g`). A Mac
+   (Apple Silicon) needs no `.env`.
+4. Build and start (the first build takes a few minutes):
+   ```bash
+   cd 3DRespiView-Trainer
+   docker compose up -d --build
+   ```
 
 | Service | Where |
 |---|---|
-| Label Studio | http://localhost:8080 |
-| Training container | `yolo-training` (`docker exec -it yolo-training …`) |
+| Label Studio (annotation) | http://localhost:8080 |
+| Training container | `docker exec -it yolo-training …` |
 
-## Workflow
+## Documentation
 
-### 1. Collect IR frames
-Put the IR frames to annotate in `training/1_raw_data/` (JPEG). In Label Studio they are served as
-local files: *Settings → Cloud Storage → Add Source Storage → Local files*, path `/label-studio/images`.
+| | |
+|---|---|
+| **Start here** | [Tutorial: train a model on synthetic data](docs/tutorials/01_train_on_synthetic_data.md) (10 minutes, no patient image) |
+| How-to | [Train a new model for the app](docs/how-to/train_a_model_for_the_app.md), from IR frames to the phone |
+| Reference | [Files and formats](docs/reference/files_and_formats.md): folders, labels, `split.json`, `model_card.json`, model output |
+| Explanation | [Design choices](docs/explanation/design_choices.md): why oriented boxes, why the split is never redone, why fixed versions |
+| Contributing | [CONTRIBUTING.md](CONTRIBUTING.md): rules, code and documentation style |
 
-### 2. Annotate in Label Studio
-Class `thoracoabdominal`, outlined with 4 points (*PolygonLabels*, or *RectangleLabels* with rotation)
-to produce an oriented box.
-
-### 3. Export a dataset version
-*Export → YOLO* in Label Studio, then extract the archive flat into a new version folder:
-
-```
-training/3_yolo_dataset/v4_obb/images/*.jpg
-training/3_yolo_dataset/v4_obb/labels/*.txt
-```
-
-One folder per version: never add images to a version that has already been trained.
-
-### 4. Train
-```bash
-docker exec -it yolo-training python scripts/pipeline.py v4_obb             # train only
-docker exec -it yolo-training python scripts/pipeline.py v4_obb --tflite    # train + export for the app
-```
-Options: `--epochs` (100), `--imgsz` (640), `--seed` (42), `--val-ratio` (0.2).
-
-- **Split**: 80 % train / 20 % val, reproducible with `--seed` and recorded in `split.json`. Running
-  the pipeline again on the same version reuses that split.
-- **Training**: curves, confusion matrices and `weights/best.pt` in `4_training_results/v4_obb/`.
-- **Export** (`--tflite`): `5_exported_models/v4_obb/model_torse_v4_obb.tflite` and `model_card.json`
-  (dataset version and split, training settings, metrics, Ultralytics version, **SHA-256**).
-
-### 5. Deploy in the app
-Copy the `.tflite` into the app's assets. Each analysis recorded by the app stores the model's SHA-256
-in `analysis.json`: compare it with `model_card.json` to know which dataset and training run produced
-the results shown in the dashboard.
-
-## Migration from 3DRespiview-YOLO
-
-The data used to live inside the former local folder `3DRespiview-YOLO`. To move it, one time:
-
-```bash
-cd ~/Documents/POLYMTL/3DRespiview-YOLO && docker compose down       # stop the former Label Studio
-cd ~/Documents/POLYMTL/3DRespiView-Trainer
-python3 scripts/migrate_legacy.py ../3DRespiview-YOLO
-docker compose up -d                                                 # check the projects in Label Studio
-```
-
-The script copies `1_raw_data`, `2_label_studio`, `3_yolo_dataset`, `4_training_results`,
-`5_exported_models`, `prediction_test` and `yolo26n-obb.pt` into `3DRespiView-Results/training/`,
-checks every file, and never modifies the former folder. Delete it once Label Studio shows your
-projects and annotations.
+Every script documents its options: `docker exec yolo-training python scripts/pipeline.py --help`.
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests      # pipeline (Ultralytics replaced by a stand-in) and migration
+python3 -m unittest discover -s tests     # Ultralytics replaced by a stand-in: no GPU, no download
 ```
+
+## Related repositories
+
+- [3DRespiView Viewer](https://github.com/sadc-lab/3DRespiView_Mobile-server): dashboard that imports the
+  phone's sessions and computes the breathing curves; also holds the scripts that copy and synchronise
+  `3DRespiView-Results` between machines.
+- The Android app, which records the sessions and runs the model exported here.
